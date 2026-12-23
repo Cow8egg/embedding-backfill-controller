@@ -19,12 +19,12 @@ printf '%s\n' '{"id":"doc-1","text":"Build a queue with a deadline."}' > .lab/ex
 p95=$(uv run --locked python -m backfill baseline --socket .lab/example/inference --surge-rps 60)
 uv run --locked python -m backfill run --socket .lab/example/inference --mode cross \
   --source .lab/example/source.jsonl --revision v1 --destination .lab/example/v1.sqlite \
-  --baseline-ms "$p95" --policy token --cap 2
+  --baseline-ms "$p95" --policy fixed1 --cap 1
 ```
 
 The baseline command generates a three-second open-loop probe from 6 to 60 arrivals per second with the above settings. Use only on an isolated endpoint. It refuses overlapping backfill or a live-only on-time rate below 99%. The result is a p95 in milliseconds. On an existing service, supply an independently measured online-only p95 from representative traffic.
 
-The final record should show one vector and zero remaining chunks. Repeating the worker with identical inputs leaves the attempt count unchanged. Stop the service with Ctrl-C. A crash can leave a stale socket. Check for an active listener and pick a fresh socket path if necessary. After inspection the example directory can be removed as a unit. Never remove an active lock, journal or WAL file.
+Choose a policy explicitly. This example uses a one-call cap on an isolated CPU service. Change the cap only after measuring the intended workload. The final record should show one vector and zero remaining chunks. Repeating the worker with identical inputs leaves the attempt count unchanged. Stop the service with Ctrl-C. A crash can leave a stale socket. Check for an active listener and pick a fresh socket path if necessary. After inspection the example directory can be removed as a unit. Never remove an active lock, journal or WAL file.
 
 ## Data contract
 
@@ -48,7 +48,7 @@ All modes enforce bounded calls, residency, memory and telemetry checks. An obse
 | `run --policy fixed1` or `fixed2` | Fixed maximum outstanding requests. Comparison policies ignore live latency. |
 | `run --policy native --cap 3` | Feed the native adaptive scheduler up to the server ceiling. |
 | `serve --priority` | Additional server gate rejects new background calls while live requests are pending. It cannot reorder accepted work. |
-| `run --policy latency` (default) | Stop on a deadline miss, live rejection or p95 at 80% of deadline. |
+| `run --policy latency` | Stop on a deadline miss, live rejection or p95 at 80% of deadline. |
 | `run --policy token` | Also pause at queue p95 or oldest unfinished request age of one quarter deadline. Price proposed batches using padded token volume. |
 
 Missing, malformed or non-finite telemetry stops admission. Both feedback modes use a trailing 350 ms window. After a stop they wait at least 150 ms, then restore one slot every 200 ms to the configured ceiling. Service estimates rise immediately and smooth decreases. A bucket unused for one second reverts to the baseline-derived estimate. The token policy shrinks a batch until its estimated service, multiplied by outstanding concurrency including the new call, fits 70% of remaining slack. Slack deducts the larger of measured p95 and the baseline plus the observed queue delay. This heuristic can be conservative because latency already includes queueing.

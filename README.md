@@ -13,7 +13,9 @@ A **SIGKILL during a GPU forward pass** left four durable vectors and four unack
 | Durable chunks after restart | 138 | 138 |
 | Time from resuming the worker to completion | 0.67 s | 0.56 s |
 
-[Benchmark and failure evidence](docs/evidence.md) covers open-loop arrivals, native BentoML scheduling, static caps, priority and two feedback policies. **The live-only baselines missed 99% on time at 60 ms**, so the measurements support delaying the rebuild. The token-aware policy remains experimental. It admitted no work at those baselines. Start with a static cap over native scheduling on a qualified host.
+In a [second comparison with warmed-up schedulers](docs/evidence.md#calibrated-gpu-comparison), a two-call cap in shared mode committed 304 vectors/s while all 84 live queries finished within 60 ms. In cross mode, giving pending live calls priority committed 349.5 vectors/s and met all 84 deadlines. Each observation lasted four seconds.
+
+The earlier, heavily loaded runs missed the target even without a rebuild. Qualify live traffic first and defer if it fails. No policy won across both deployments. The worker requires an explicit policy choice, and token-aware admission remains experimental.
 
 ## Try the failure drill
 

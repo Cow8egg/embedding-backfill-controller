@@ -1,6 +1,6 @@
 # Measured behavior
 
-**Recommendation.** Keep native scheduling with a measured static cap as the first comparison on a qualified host. These trials do not justify adding token-based control for throughput. Under the measured conditions, pause backfill entirely. Search alone failed the 99% objective in all four comparisons. The worker defaults to the simpler latency feedback policy when explicitly run.
+**Choose a policy per deployment.** Under heavy load, even the live-only service missed its objective in four comparisons. A [calibrated repeat](#calibrated-gpu-comparison) with the local test VM shut down passed both live-only checks. The best observed shared-model result used a static cap. The best observed cross-model result used the priority gate.
 
 ## Method
 
@@ -98,7 +98,40 @@ Validation measured fixed1 at 24/38 on time and 114 vectors/s, fixed2 at 12/38 o
 
 **Defer the rebuild at these observed baselines.** Host load changed dramatically during these trials. A separate 80 ms attempt on the shared encoder delivered 213 of 329 live-only arrivals on time and was abandoned before the full comparison. No setting provides a reliable throughput guarantee. For another hardware or traffic mix, qualify the simplest static cap first. Keep token-aware admission experimental unless it commits more work at the same live objective.
 
-The tables used the complete deadline as BentoML's internal latency target. The L3 scheduler was cold at the first background dispatch even though both encoders had completed device shape warmup. A stricter follow-up can add `--native-ms auto` to each benchmark invocation. It calibrates a single dispatcher budget from independent probes and primes both lanes before each policy. This option was added after the GPU comparison. A CPU integration check verified calibration at a 500 ms client deadline, with a resulting 475 ms dispatcher budget. Its results are excluded from the tables. Repeat across independent quiet windows and change `--seed` to vary arm order before drawing conclusions.
+The preceding tables used the full deadline as BentoML's internal target. The L3 scheduler was cold at the first background dispatch even though both encoders had completed device shape warmup. The follow-up below changes both the operating conditions and the scheduler setup, so its improvement cannot be attributed to calibration alone.
+
+## Calibrated GPU comparison
+
+A separate clean checkout repeated the smaller four-second workload with the lab VM stopped. The same 1,398 chunks and 84 live arrivals were used in each scored case. Both deployments selected a 57 ms internal target after independent round-trip calibration. Each scheduler was primed before scoring. The client objective stayed at 99% strictly before 60 ms. With this sample size all 84 requests must succeed. The priority gate stops new background calls while a live request is outstanding. It leaves native batching and already launched work untouched.
+
+```sh
+for mode in shared cross; do
+  uv run --locked python -m backfill benchmark --device mps --mode "$mode" --native-ms auto --deadline-ms 60 --surge-rps 60 --seconds 4 --documents 1200 --seed 23
+done
+```
+
+[Shared observations](shared.jsonl) · [Cross-model observations](cross.jsonl)
+
+| Mode | Native ms | Policy | On time | Refused | p95 ms | p99 ms | Vectors/s | Finish s | Open | Repeated | Driver MiB |
+|---|---:|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| shared | 57 | online | 84/84 | 0 | 19.14 | 25.77 | 0.0 | — | 1398 | 0 | 1223.3 |
+| shared | 57 | fixed1 (tuned) | 79/84 | 1 | 55.24 | 88.34 | 155.0 | 8.3006 | 0 | 0 | 1223.3 |
+| shared | 57 | fixed2 | 84/84 | 0 | 28.96 | 39.8 | 304.0 | 4.5709 | 0 | 0 | 1223.3 |
+| shared | 57 | native | 67/84 | 3 | 68.3 | 84.45 | 255.0 | 5.2818 | 0 | 0 | 1223.3 |
+| shared | 57 | priority | 82/84 | 1 | 42.24 | 63.69 | 291.0 | 4.7532 | 0 | 0 | 1223.3 |
+| shared | 57 | latency | 81/84 | 0 | 53.91 | 73.17 | 255.0 | 5.9436 | 0 | 0 | 1223.3 |
+| shared | 57 | token | 83/84 | 0 | 38.08 | 63.66 | 69.0 | 22.9201 | 0 | 0 | 1223.3 |
+| cross | 57 | online | 84/84 | 0 | 30.8 | 38.11 | 0.0 | — | 1398 | 0 | 1289.6 |
+| cross | 57 | fixed1 | 84/84 | 0 | 47.94 | 54.63 | 271.0 | 5.2898 | 0 | 0 | 1289.6 |
+| cross | 57 | fixed2 (tuned) | 76/84 | 2 | 62.37 | 87.02 | 349.5 | 3.8647 | 0 | 0 | 1289.7 |
+| cross | 57 | native | 71/84 | 1 | 82.25 | 125.48 | 349.5 | 3.2706 | 0 | 0 | 1289.7 |
+| cross | 57 | priority | 84/84 | 0 | 34.56 | 41.49 | 349.5 | 3.7473 | 0 | 0 | 1289.6 |
+| cross | 57 | latency | 81/84 | 2 | 41.78 | 411.4 | 209.0 | 5.909 | 0 | 0 | 1289.7 |
+| cross | 57 | token | 84/84 | 0 | 14.17 | 23.55 | 0.0 | — | 1398 | 0 | 1289.6 |
+
+The tuned labels identify static caps chosen using the separate validation trace. In shared mode, one call led validation but missed five deadlines on the scored trace. In cross mode, no static cap passed validation. The highest-ranked two-call cap missed eight deadlines on the scored trace. An automated promotion from these validation traces would have been unsafe.
+
+Among policies completing work at the live objective, two calls succeeded in shared mode. One call and the priority gate succeeded in cross mode. The gate finished 1,398 chunks in 3.75 seconds, versus 5.29 seconds for the one-call cap. The native three-call feed finished sooner but missed 13 deadlines. The token policy made no progress in the cross-model trial. Latency feedback missed the target in both. These comparisons were inspected after scoring. Repeat on longer independent traces before adopting any setting. No automatic policy selection is applied to an operational run.
 
 ## Interruption and safety checks
 
@@ -123,4 +156,4 @@ The CPU integration run also recovered 138 chunks across 120 documents, with fou
 - Independent CPU BertModel reference passes covered short, intermediate and 128-token inputs for both snapshots. Maximum absolute error was below 0.0000002 on both CPU and MPS. A second implementation used unpadded PyTorch TransformerEncoderLayer passes on nine rows per model, including padding boundaries and 128 tokens. Maximum absolute error against the unpadded reference was below 0.00000023 across CPU and MPS. The reference library is excluded from the runtime. Integration tests freeze selected reference coordinates and check padding invariance.
 - Trivy scanned the resolved runtime dependencies in `uv.lock` with zero reported vulnerabilities at measurement time. The scan is time-dependent.
 
-One run per setting on a shared machine cannot establish sustained throughput, tight latency bounds or an advantage across accelerators. Host memory pressure and concurrent processes changed across runs. A local virtual machine restarted near the end of the lower-rate cross-model run. Treat all four comparisons as illustrative. Lower offered load also used a smaller snapshot and a different policy order. Avoid attributing the difference between trials to the controller alone.
+One run per setting on a shared machine cannot establish sustained throughput, tight latency bounds or an advantage across accelerators. Host memory pressure and concurrent processes changed across runs. A local virtual machine restarted near the end of the lower-rate cross-model run. Treat the initial four comparisons and the calibrated follow-up as illustrative. Lower offered load also used a smaller snapshot and a different policy order. Avoid attributing the difference between trials to the controller alone.

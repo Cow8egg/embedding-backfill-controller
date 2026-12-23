@@ -79,8 +79,8 @@ def parser() -> argparse.ArgumentParser:
             cmd.add_argument(
                 "--policy",
                 choices=[p for p in POLICIES if p != "priority"],
-                default="latency",
-                help="latency (default) watches live pressure. Configure priority on the server",
+                required=True,
+                help="choose a tested policy. Configure priority on the server",
             )
             cmd.add_argument(
                 "--cap", type=int, choices=range(1, MAX_ACTIVE + 1), default=2
