@@ -1,0 +1,19 @@
+# Disposable Linux amd64 VM executor with Python 3, venv, curl and git.
+variables:
+  GIT_DEPTH: "0"
+  GIT_STRATEGY: clone
+verify:
+  tags: [isolated-linux-amd64]
+  timeout: 35m
+  script:
+    - |
+      set -euo pipefail
+      finish() {
+        result=$?
+        trap - EXIT
+        bash ci/guard.sh || result=1
+        exit "$result"
+      }
+      trap finish EXIT
+      bash ci/audit.sh
+      bash ci/verify.sh

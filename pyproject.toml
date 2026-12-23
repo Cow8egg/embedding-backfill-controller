@@ -1,0 +1,32 @@
+[project]
+name = "embedding-backfill-controller"
+version = "0.1.0"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+  "aiohttp==3.14.5",
+  "bentoml==1.4.40",
+  "torch==2.16.0",
+  "safetensors==0.8.0",
+  "tokenizers==0.22.2",
+]
+
+[dependency-groups]
+dev = ["black==26.12.0", "mypy==2.5.0", "flake8==7.5.0"]
+
+[tool.uv]
+environments = ["sys_platform == 'darwin' and platform_machine == 'arm64'", "sys_platform == 'linux' and platform_machine == 'x86_64'"]
+
+[[tool.uv.index]]
+name = "cpu"
+url = "https://download.pytorch.org/whl/cpu"
+explicit = true
+
+[tool.uv.sources]
+torch = [{ index = "cpu", marker = "sys_platform == 'linux'" }]
+
+[tool.mypy]
+python_version = "3.12"
+disallow_untyped_defs = true
+ignore_missing_imports = true
+warn_unused_ignores = true
+follow_imports = "silent"
